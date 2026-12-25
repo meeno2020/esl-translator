@@ -1,0 +1,23 @@
+# Python & uv
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+*.egg-info/
+dist/
+build/
+
+# Local config & secrets
+config.yaml
+.env
+
+# Models & local data
+models/
+data/
+logs/
+
+# IDE & OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

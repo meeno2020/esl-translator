@@ -1,0 +1,96 @@
+# ESL Translator 默认配置
+# 复制为 config.yaml 并按需修改（config.yaml 已加入 .gitignore）
+
+app:
+  log_level: "INFO"
+  models_dir: "models"
+  data_dir: "data"
+
+audio:
+  # 留空表示自动使用当前系统默认播放设备的 WASAPI Loopback
+  loopback_device: ""
+  target_sample_rate: 16000
+  chunk_ms: 64
+
+vad:
+  model_name: "silero_vad.onnx"
+  threshold: 0.45                # 适度提高阈值，避免视频背景音乐阻断自然停顿切句
+  min_silence_duration: 0.25     # 250ms 气口停顿即自然切分短句
+  min_speech_duration: 0.20      # 过滤短于 200ms 的噪声
+  max_speech_duration: 4.0       # 单段最长 4 秒自动分段，避免出现大段文字墙
+  partial_interval: 0.50         # 说话过程中每 0.5 秒刷新一次实时听写字幕
+
+asr:
+  engine: "whisper"              # 可选: api (独立服务/云端API) | whisper (本地GPU/CPU) | sensevoice (本地CPU)
+  language: "auto"               # auto | en | zh | ja | ko | yue
+  num_threads: 4
+  use_itn: true                  # SenseVoice 逆文本正则化（自动加标点与数字格式）
+  use_int8: false                # SenseVoice: false=fp32 精度更高；true=int8 更快
+  sensevoice_model: "sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17"
+  whisper_model: "large-v3-turbo" # 可选: large-v3-turbo | large-v3 | medium | small
+  whisper_device: "auto"         # auto (优先CUDA GPU) | cuda | cpu
+  whisper_compute_type: "auto"   # auto (CUDA用float16，CPU用int8)
+  initial_prompt: ""             # 会议热词/背景提示（可显著提升重口音专有名词识别率）
+  api_base_url: "http://127.0.0.1:8091/v1" # 外部 ASR 服务地址（如 NOGPULLM / Mega / OpenAI / Groq）
+  api_key: ""
+  api_model: "sensevoice"
+
+translation:
+  enabled: true
+  skip_same_language: true       # 原文与目标语言相同时自动跳过翻译（如中文视频+中文目标）
+  accent_correction: true        # 针对非母语口音（印/韩/港等）的同音误听自动语义纠偏
+  glossary: ""                   # 术语表（例如: Kubernetes, Q4 OKR, Latency）
+  # 当前激活的提供方: llama_cpp | deepseek | ollama | custom
+  active_provider: "llama_cpp"
+  source_lang: "auto"
+  target_lang: "中文"
+  context_window: 3              # 携带最近 N 句上下文保持翻译连贯
+  temperature: 0.2
+  timeout_seconds: 10.0
+  providers:
+    llama_cpp:
+      base_url: "http://127.0.0.1:8086/v1"   # MegaSince2026 本地 Qwen3-8B (8086) / Qwen3-14B (8085) / Gemma4 (8081)
+      api_key: "sk-local"
+      model: "Qwen3-8B"
+    ollama:
+      base_url: "http://localhost:11434/v1"
+      api_key: "ollama"
+      model: "qwen2.5:7b"
+    deepseek:
+      base_url: "https://api.deepseek.com/v1"
+      api_key: ""                # 可通过环境变量 DEEPSEEK_API_KEY 或此处填入
+      model: "deepseek-chat"
+    custom:
+      base_url: "https://api.openai.com/v1"
+      api_key: ""
+      model: "gpt-4o-mini"
+
+overlay:
+  width: 920
+  height: 180
+  opacity: 0.82
+  font_family: "Microsoft YaHei UI"
+  source_font_size: 15
+  target_font_size: 20
+  max_items: 2
+  show_source: true
+  always_on_top: true
+
+reverse:
+  enabled: true
+  hotkey: "ctrl_r"               # 按住说话快捷键: ctrl_r (右Ctrl) | alt_r | f9 | f10
+  mic_device: ""                 # 留空自动使用系统默认麦克风
+  output_device: ""              # 留空自动匹配 VB-Cable (CABLE Input) / BlackHole
+  source_lang: "zh"
+  target_lang: "English"
+  tts_engine: "edge"
+  tts_voice: "en-US-AndrewNeural"
+  tts_rate: "+5%"
+
+analysis:
+  use_separate_provider: false   # false=复用当前翻译模型；true=使用下方独立分析模型（如 DeepSeek）
+  provider: "deepseek"           # 独立分析模型提供方: llama_cpp | deepseek | ollama | custom
+  context_utterances: 40         # 每次追问携带最近 N 条逐字稿作为上下文
+  temperature: 0.3
+  timeout_seconds: 45.0
+  no_think: true                 # Qwen3 模型默认关闭长思考以加快实时建议响应
