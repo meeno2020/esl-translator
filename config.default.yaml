@@ -21,19 +21,12 @@ vad:
   partial_interval: 0.50         # 说话过程中每 0.5 秒刷新一次实时听写字幕
 
 asr:
-  engine: "whisper"              # 可选: api (独立服务/云端API) | whisper (本地GPU/CPU) | sensevoice (本地CPU)
-  language: "auto"               # auto | en | zh | ja | ko | yue
-  num_threads: 4
-  use_itn: true                  # SenseVoice 逆文本正则化（自动加标点与数字格式）
-  use_int8: false                # SenseVoice: false=fp32 精度更高；true=int8 更快
-  sensevoice_model: "sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17"
-  whisper_model: "large-v3-turbo" # 可选: large-v3-turbo | large-v3 | medium | small
-  whisper_device: "auto"         # auto (优先CUDA GPU) | cuda | cpu
-  whisper_compute_type: "auto"   # auto (CUDA用float16，CPU用int8)
-  initial_prompt: ""             # 会议热词/背景提示（可显著提升重口音专有名词识别率）
-  api_base_url: "http://127.0.0.1:8091/v1" # 外部 ASR 服务地址（如 NOGPULLM / Mega / OpenAI / Groq）
+  api_base_url: "http://127.0.0.1:8091/v1" # OpenAI 兼容 ASR 接口（如 NOGPULLM / Mega / OpenAI / Groq）
   api_key: ""
   api_model: "sensevoice"
+  language: "auto"               # auto | en | zh | ja | ko | yue
+  initial_prompt: ""             # 会议热词/背景提示（显著提升重口音与专有名词识别率）
+  timeout_seconds: 15.0
 
 translation:
   enabled: true

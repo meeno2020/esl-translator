@@ -1,4 +1,4 @@
-"""Phase 0 CLI PoC: Verify WASAPI Loopback -> Silero VAD -> SenseVoice -> Streaming Translation."""
+"""CLI verification tool: WASAPI Loopback -> Silero VAD -> OpenAI-compatible ASR -> Streaming LLM."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ import time
 
 from loguru import logger
 
-from esl_translator.asr import ASREngine, FasterWhisperEngine, ModelManager, SenseVoiceEngine
+from esl_translator.asr import ModelManager, OpenAICompatibleASREngine
 from esl_translator.audio import WasapiLoopbackCapture
 from esl_translator.config import load_settings
 from esl_translator.core import PipelineManager, SubtitleEvent
@@ -19,12 +19,12 @@ from esl_translator.vad import SileroVAD
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="esl-poc",
-        description="Phase 0 CLI verification for WASAPI + Silero VAD + SenseVoice + Streaming LLM",
+        description="CLI verification for WASAPI + Silero VAD + OpenAI-compatible ASR + Streaming LLM",
     )
     parser.add_argument("--list-devices", action="store_true", help="List WASAPI loopback devices and exit")
     parser.add_argument("--device", default="", help="Substring of WASAPI loopback device name")
-    parser.add_argument("--provider", default="", help="Override translation provider (ollama/deepseek/custom)")
-    parser.add_argument("--asr", default="", choices=["", "whisper", "sensevoice"], help="Override ASR engine")
+    parser.add_argument("--provider", default="", help="Override translation provider (llama_cpp/deepseek/ollama/custom)")
+    parser.add_argument("--asr-url", default="", help="Override ASR OpenAI-compatible base URL")
     parser.add_argument("--no-translate", action="store_true", help="Run ASR only without calling LLM")
     parser.add_argument("--config", default=None, help="Path to custom config.yaml")
     return parser
@@ -53,8 +53,8 @@ def main() -> None:
 
     if args.provider:
         settings.translation.active_provider = args.provider
-    if args.asr:
-        settings.asr.engine = args.asr
+    if args.asr_url:
+        settings.asr.api_base_url = args.asr_url
 
     models = ModelManager(settings.resolve_models_dir())
     vad_model_path = models.ensure_silero_vad(settings.vad.model_name)
@@ -68,26 +68,15 @@ def main() -> None:
         max_speech_duration=settings.vad.max_speech_duration,
         partial_interval=settings.vad.partial_interval,
     )
-    asr: ASREngine
-    if settings.asr.engine == "whisper":
-        asr = FasterWhisperEngine(
-            model_size=settings.asr.whisper_model,
-            download_root=models.models_dir / "whisper",
-            device=settings.asr.whisper_device,
-            compute_type=settings.asr.whisper_compute_type,
-            language=settings.asr.language,
-            num_threads=settings.asr.num_threads,
-            initial_prompt=settings.asr.initial_prompt,
-        )
-    else:
-        asr_model_dir = models.ensure_sensevoice(settings.asr.sensevoice_model)
-        asr = SenseVoiceEngine(
-            model_dir=asr_model_dir,
-            language=settings.asr.language,
-            num_threads=settings.asr.num_threads,
-            use_itn=settings.asr.use_itn,
-            use_int8=settings.asr.use_int8,
-        )
+    asr = OpenAICompatibleASREngine(
+        base_url=settings.asr.api_base_url,
+        api_key=settings.asr.api_key,
+        model=settings.asr.api_model,
+        language=settings.asr.language,
+        initial_prompt=settings.asr.initial_prompt,
+        timeout_seconds=settings.asr.timeout_seconds,
+    )
+    print(f"ASR endpoint: {settings.asr.api_model} @ {settings.asr.api_base_url}")
 
     translator = None
     if not args.no_translate:

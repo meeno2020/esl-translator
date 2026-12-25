@@ -32,19 +32,12 @@ class VadSection(BaseModel):
 
 
 class AsrSection(BaseModel):
-    engine: str = "whisper"  # api | whisper | sensevoice
-    language: str = "auto"
-    num_threads: int = 4
-    use_itn: bool = True
-    use_int8: bool = False
-    sensevoice_model: str = "sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17"
-    whisper_model: str = "large-v3-turbo"
-    whisper_device: str = "auto"
-    whisper_compute_type: str = "auto"
-    initial_prompt: str = ""
     api_base_url: str = "http://127.0.0.1:8091/v1"
     api_key: str = ""
     api_model: str = "sensevoice"
+    language: str = "auto"
+    initial_prompt: str = ""
+    timeout_seconds: float = 15.0
 
 
 class LLMProviderConfig(BaseModel):

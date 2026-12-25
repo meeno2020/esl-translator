@@ -141,22 +141,15 @@ class SettingsDialog(QDialog):
 
         layout.addWidget(llm_box)
 
-        # Group 2: ASR Service (Remote/Standalone OpenAI-compatible API or Built-in)
-        asr_box = QGroupBox("语音识别服务（ASR：独立服务 / 云端 API / 本地内置）")
+        # Group 2: ASR Service (OpenAI-compatible /v1/audio/transcriptions)
+        asr_box = QGroupBox("语音识别服务（ASR：标准 OpenAI /v1/audio/transcriptions 接口）")
         asr_form = QFormLayout(asr_box)
         asr_form.setSpacing(8)
 
-        self._asr_engine_combo = QComboBox()
-        self._asr_engine_combo.addItem("api (独立服务 NOGPULLM / Mega / OpenAI / Groq)", "api")
-        self._asr_engine_combo.addItem("whisper (本地内置 GPU/CPU 高精度)", "whisper")
-        self._asr_engine_combo.addItem("sensevoice (本地内置 纯CPU轻量)", "sensevoice")
-        e_idx = self._asr_engine_combo.findData(self._working.asr.engine)
-        if e_idx >= 0:
-            self._asr_engine_combo.setCurrentIndex(e_idx)
-        asr_form.addRow("ASR 运行模式:", self._asr_engine_combo)
-
         self._asr_api_url_edit = QLineEdit(self._working.asr.api_base_url)
-        self._asr_api_url_edit.setPlaceholderText("如 http://127.0.0.1:8091/v1 或 https://api.openai.com/v1")
+        self._asr_api_url_edit.setPlaceholderText(
+            "如 http://127.0.0.1:8099/v1 (本地Whisper) / 8091 (NOGPULLM) / https://api.openai.com/v1"
+        )
         asr_form.addRow("ASR Base URL:", self._asr_api_url_edit)
 
         self._asr_api_key_edit = QLineEdit(self._working.asr.api_key)
@@ -165,21 +158,17 @@ class SettingsDialog(QDialog):
         asr_form.addRow("ASR API Key:", self._asr_api_key_edit)
 
         self._asr_api_model_edit = QLineEdit(self._working.asr.api_model)
-        self._asr_api_model_edit.setPlaceholderText("sensevoice / whisper-1 / whisper-large-v3-turbo")
+        self._asr_api_model_edit.setPlaceholderText("large-v3-turbo / sensevoice / whisper-1")
         asr_form.addRow("ASR 模型名:", self._asr_api_model_edit)
 
         asr_test_row = QHBoxLayout()
         self._asr_test_btn = QPushButton("测试 ASR 连通性")
         self._asr_test_btn.clicked.connect(self._run_asr_test)
         asr_test_row.addWidget(self._asr_test_btn)
-        self._asr_test_status = QLabel("未测试（仅 api 模式需要）")
+        self._asr_test_status = QLabel("未测试")
         self._asr_test_status.setWordWrap(True)
         asr_test_row.addWidget(self._asr_test_status, stretch=1)
         asr_form.addRow("ASR 测活:", asr_test_row)
-
-        self._models_dir_edit = QLineEdit(self._working.app.models_dir)
-        self._models_dir_edit.setPlaceholderText("本地模型目录，如 models 或 d:/MegaSince2026/models/esl_asr")
-        asr_form.addRow("本地模型目录:", self._models_dir_edit)
 
         layout.addWidget(asr_box)
         layout.addStretch(1)
@@ -285,38 +274,18 @@ class SettingsDialog(QDialog):
         self._reload_preset_combo()
 
     # ------------------------------------------------------------------
-    # Tab 3: Audio & Local ASR Tuning
+    # Tab 3: Audio & VAD Tuning
     # ------------------------------------------------------------------
     def _build_asr_tab(self) -> QWidget:
         page = QWidget()
         form = QFormLayout(page)
         form.setSpacing(10)
 
-        self._whisper_model_combo = QComboBox()
-        for m in ("large-v3-turbo", "large-v3", "medium", "small"):
-            self._whisper_model_combo.addItem(m)
-        w_idx = self._whisper_model_combo.findText(self._working.asr.whisper_model)
-        if w_idx >= 0:
-            self._whisper_model_combo.setCurrentIndex(w_idx)
-        form.addRow("内置 Whisper 模型:", self._whisper_model_combo)
-
-        self._whisper_device_combo = QComboBox()
-        for d in ("auto", "cuda", "cpu"):
-            self._whisper_device_combo.addItem(d)
-        d_idx = self._whisper_device_combo.findText(self._working.asr.whisper_device)
-        if d_idx >= 0:
-            self._whisper_device_combo.setCurrentIndex(d_idx)
-        form.addRow("内置 Whisper 设备:", self._whisper_device_combo)
-
-        self._sv_int8_chk = QCheckBox("内置 SenseVoice 使用 int8 量化（取消勾选则用更高精度 FP32）")
-        self._sv_int8_chk.setChecked(self._working.asr.use_int8)
-        form.addRow("", self._sv_int8_chk)
-
         self._initial_prompt_edit = QPlainTextEdit(self._working.asr.initial_prompt)
         self._initial_prompt_edit.setPlaceholderText(
             "ASR 热词提示（例: Technical meeting discussing Kubernetes, AWS, API latency）"
         )
-        self._initial_prompt_edit.setFixedHeight(64)
+        self._initial_prompt_edit.setFixedHeight(76)
         form.addRow("ASR 热词提示:", self._initial_prompt_edit)
 
         self._device_combo = QComboBox()
@@ -603,7 +572,6 @@ class SettingsDialog(QDialog):
         """Collect all UI fields into an updated AppSettings instance."""
         self._save_current_provider_fields()
         s = copy.deepcopy(self._working)
-        s.app.models_dir = self._models_dir_edit.text().strip() or "models"
 
         s.translation.active_provider = self._provider_combo.currentText()
         s.translation.source_lang = self._src_lang_edit.text().strip() or "auto"
@@ -613,13 +581,9 @@ class SettingsDialog(QDialog):
         s.translation.accent_correction = self._accent_chk.isChecked()
         s.translation.glossary = self._glossary_edit.toPlainText().strip()
 
-        s.asr.engine = str(self._asr_engine_combo.currentData() or "whisper")
         s.asr.api_base_url = self._asr_api_url_edit.text().strip()
         s.asr.api_key = self._asr_api_key_edit.text().strip()
         s.asr.api_model = self._asr_api_model_edit.text().strip() or "sensevoice"
-        s.asr.whisper_model = self._whisper_model_combo.currentText()
-        s.asr.whisper_device = self._whisper_device_combo.currentText()
-        s.asr.use_int8 = self._sv_int8_chk.isChecked()
         s.asr.initial_prompt = self._initial_prompt_edit.toPlainText().strip()
 
         s.audio.loopback_device = str(self._device_combo.currentData() or "")

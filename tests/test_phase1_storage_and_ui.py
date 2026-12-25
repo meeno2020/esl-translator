@@ -99,25 +99,27 @@ def test_settings_dialog_roundtrip(tmp_path: Path) -> None:
     settings = AppSettings()
     dlg = SettingsDialog(settings)
 
-    # Simulate user editing DeepSeek + Whisper hotwords + glossary
+    # Simulate user editing DeepSeek + ASR API + hotwords + glossary
     dlg._provider_combo.setCurrentText("deepseek")
     dlg._api_key_edit.setText("sk-test-123")
     dlg._glossary_edit.setPlainText("Latency, Pod, SLA")
     dlg._initial_prompt_edit.setPlainText("Technical standup with Indian and HK speakers")
-    dlg._whisper_model_combo.setCurrentText("large-v3")
+    dlg._asr_api_url_edit.setText("http://127.0.0.1:8099/v1")
+    dlg._asr_api_model_edit.setText("large-v3-turbo")
 
     updated = dlg.build_updated_settings()
     assert updated.translation.active_provider == "deepseek"
     assert updated.translation.providers["deepseek"].api_key == "sk-test-123"
     assert updated.translation.glossary == "Latency, Pod, SLA"
     assert updated.asr.initial_prompt == "Technical standup with Indian and HK speakers"
-    assert updated.asr.whisper_model == "large-v3"
+    assert updated.asr.api_base_url == "http://127.0.0.1:8099/v1"
+    assert updated.asr.api_model == "large-v3-turbo"
 
     # Persist and reload from YAML
     saved_path = save_settings(updated, tmp_path / "config.yaml")
     reloaded = load_settings(config_path=saved_path, default_path=Path("config.default.yaml"))
     assert reloaded.translation.active_provider == "deepseek"
-    assert reloaded.asr.whisper_model == "large-v3"
+    assert reloaded.asr.api_model == "large-v3-turbo"
     assert reloaded.asr.initial_prompt == "Technical standup with Indian and HK speakers"
 
     dlg.close()

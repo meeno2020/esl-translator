@@ -11,13 +11,7 @@ from loguru import logger
 from PySide6.QtWidgets import QApplication, QFileDialog, QMessageBox, QSystemTrayIcon
 
 from esl_translator.analysis import MeetingAssistant, format_transcript_context
-from esl_translator.asr import (
-    ASREngine,
-    FasterWhisperEngine,
-    ModelManager,
-    OpenAICompatibleASREngine,
-    SenseVoiceEngine,
-)
+from esl_translator.asr import ASREngine, ModelManager, OpenAICompatibleASREngine
 from esl_translator.audio import WasapiLoopbackCapture
 from esl_translator.audio.mic_and_output import list_input_microphones, list_output_devices
 from esl_translator.config import AppSettings, load_settings, save_settings
@@ -37,47 +31,18 @@ from esl_translator.vad import SileroVAD
 
 def _build_asr_engine(
     settings: AppSettings,
-    models: ModelManager,
-    engine_name: str,
     window: SubtitleOverlayWindow,
 ) -> ASREngine:
-    if engine_name == "api":
-        window.status_received.emit(
-            f"正在连接外部 ASR 服务 ({settings.asr.api_model} @ {settings.asr.api_base_url})..."
-        )
-        return OpenAICompatibleASREngine(
-            base_url=settings.asr.api_base_url,
-            api_key=settings.asr.api_key,
-            model=settings.asr.api_model,
-            language=settings.asr.language,
-            initial_prompt=settings.asr.initial_prompt,
-        )
-    if engine_name == "whisper":
-        window.status_received.emit(
-            f"正在加载 Whisper ({settings.asr.whisper_model})，首次运行将自动下载..."
-        )
-        return FasterWhisperEngine(
-            model_size=settings.asr.whisper_model,
-            download_root=models.models_dir / "whisper",
-            device=settings.asr.whisper_device,
-            compute_type=settings.asr.whisper_compute_type,
-            language=settings.asr.language,
-            num_threads=settings.asr.num_threads,
-            initial_prompt=settings.asr.initial_prompt,
-        )
-
-    def _progress(label: str, done: int, total: int) -> None:
-        if total > 0:
-            pct = done * 100 // total
-            window.status_received.emit(f"下载 {label}: {pct}%")
-
-    asr_dir = models.ensure_sensevoice(settings.asr.sensevoice_model, on_progress=_progress)
-    return SenseVoiceEngine(
-        model_dir=asr_dir,
+    window.status_received.emit(
+        f"正在连接 ASR 服务 ({settings.asr.api_model} @ {settings.asr.api_base_url})..."
+    )
+    return OpenAICompatibleASREngine(
+        base_url=settings.asr.api_base_url,
+        api_key=settings.asr.api_key,
+        model=settings.asr.api_model,
         language=settings.asr.language,
-        num_threads=settings.asr.num_threads,
-        use_itn=settings.asr.use_itn,
-        use_int8=settings.asr.use_int8,
+        initial_prompt=settings.asr.initial_prompt,
+        timeout_seconds=settings.asr.timeout_seconds,
     )
 
 
@@ -93,8 +58,19 @@ def main() -> None:
     }
 
     settings: AppSettings = state["settings"]  # type: ignore[assignment]
+    log_dir = Path.cwd() / "logs"
+    log_dir.mkdir(parents=True, exist_ok=True)
     logger.remove()
     logger.add(sys.stderr, level=settings.app.log_level)
+    logger.add(
+        log_dir / "esl_translator.log",
+        level="DEBUG",
+        rotation="10 MB",
+        retention="7 days",
+        encoding="utf-8",
+        enqueue=True,
+    )
+    logger.info("ESL Translator started (log file: {})", log_dir / "esl_translator.log")
 
     app = QApplication(sys.argv)
     # Prevent closing non-modal child windows (History / AI / Settings) from terminating
@@ -199,7 +175,7 @@ def main() -> None:
                     window.status_received.emit(f"下载 {label}: {pct}%")
 
             vad_path = models.ensure_silero_vad(cur.vad.model_name, on_progress=_progress)
-            asr = _build_asr_engine(cur, models, cur.asr.engine, window)
+            asr = _build_asr_engine(cur, window)
 
             capture = WasapiLoopbackCapture(
                 device_name=cur.audio.loopback_device,
@@ -227,7 +203,7 @@ def main() -> None:
             state["translator"] = translator
 
             sid = repo.create_session(
-                asr_engine=cur.asr.engine,
+                asr_engine=cur.asr.api_model,
                 provider=f"{cur.translation.active_provider}:{p_cfg.model}",
                 source_lang=cur.translation.source_lang,
                 target_lang=cur.translation.target_lang,
@@ -282,24 +258,6 @@ def main() -> None:
         if existing is not None:
             existing.set_translation_enabled(enabled)
 
-    def switch_asr(engine_name: str) -> None:
-        cur: AppSettings = state["settings"]  # type: ignore[assignment]
-        cur.asr.engine = engine_name
-        existing: PipelineManager | None = state["pipeline"]  # type: ignore[assignment]
-        if existing is None:
-            window.status_received.emit(f"已选定 ASR: {engine_name}（点击开始监听生效）")
-            return
-
-        def _do_switch() -> None:
-            try:
-                new_asr = _build_asr_engine(cur, models, engine_name, window)
-                existing.switch_asr(new_asr)
-            except Exception as exc:
-                logger.exception("ASR hot-swap failed: {}", exc)
-                window.status_received.emit(f"切换 ASR 失败: {exc}")
-
-        threading.Thread(target=_do_switch, daemon=True).start()
-
     def open_settings() -> None:
         cur: AppSettings = state["settings"]  # type: ignore[assignment]
         devices, mics, outs = [], [], []
@@ -317,7 +275,6 @@ def main() -> None:
             state["settings"] = updated
             save_settings(updated)
             window.apply_overlay_config(updated.overlay)
-            window.set_asr_engine_label(updated.asr.engine)
             window.set_translation_enabled_ui(updated.translation.enabled)
             p_cfg = updated.translation.get_active_provider()
             window.status_received.emit(
@@ -451,11 +408,9 @@ def main() -> None:
     window = SubtitleOverlayWindow(
         config=settings.overlay,
         provider_label=provider_label,
-        asr_engine_name=settings.asr.engine,
         translation_enabled=settings.translation.enabled,
         on_toggle_listen=toggle_listen,
         on_toggle_translate=toggle_translate,
-        on_switch_asr=switch_asr,
         on_open_settings=open_settings,
         on_open_history=open_history,
         on_open_analysis=toggle_analysis_panel,

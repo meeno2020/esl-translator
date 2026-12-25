@@ -32,11 +32,9 @@ class SubtitleOverlayWindow(QWidget):
         self,
         config: OverlaySection,
         provider_label: str = "",
-        asr_engine_name: str = "whisper",
         translation_enabled: bool = True,
         on_toggle_listen: Callable[[bool], None] | None = None,
         on_toggle_translate: Callable[[bool], None] | None = None,
-        on_switch_asr: Callable[[str], None] | None = None,
         on_open_settings: Callable[[], None] | None = None,
         on_open_history: Callable[[], None] | None = None,
         on_open_analysis: Callable[[], None] | None = None,
@@ -47,7 +45,6 @@ class SubtitleOverlayWindow(QWidget):
         self._cfg = config
         self._on_toggle_listen = on_toggle_listen
         self._on_toggle_translate = on_toggle_translate
-        self._on_switch_asr = on_switch_asr
         self._on_open_settings = on_open_settings
         self._on_open_history = on_open_history
         self._on_open_analysis = on_open_analysis
@@ -56,7 +53,6 @@ class SubtitleOverlayWindow(QWidget):
         self._drag_pos: QPoint | None = None
         self._listening = False
         self._locked = False
-        self._asr_engine_name = asr_engine_name
         self._translation_enabled = translation_enabled
         self._show_source = config.show_source
         self._items: OrderedDict[int, SubtitleEvent] = OrderedDict()
@@ -89,10 +85,6 @@ class SubtitleOverlayWindow(QWidget):
         self._status_label.setStyleSheet("color: #A6B4C8; font-size: 12px;")
         bar.addWidget(self._status_label)
         bar.addStretch(1)
-
-        self._asr_btn = self._make_button(self._format_asr_label())
-        self._asr_btn.clicked.connect(self._toggle_asr)
-        bar.addWidget(self._asr_btn)
 
         self._src_btn = self._make_button("原文: 开" if self._show_source else "原文: 关")
         self._src_btn.clicked.connect(self._toggle_source)
@@ -208,18 +200,6 @@ class SubtitleOverlayWindow(QWidget):
         if app is not None:
             app.quit()
 
-    def _format_asr_label(self) -> str:
-        mapping = {"whisper": "ASR: Whisper", "sensevoice": "ASR: SenseVoice", "api": "ASR: API"}
-        return mapping.get(self._asr_engine_name, f"ASR: {self._asr_engine_name}")
-
-    def _toggle_asr(self) -> None:
-        order = ["whisper", "sensevoice", "api"]
-        cur_idx = order.index(self._asr_engine_name) if self._asr_engine_name in order else 0
-        self._asr_engine_name = order[(cur_idx + 1) % len(order)]
-        self._asr_btn.setText(self._format_asr_label())
-        if self._on_switch_asr is not None:
-            self._on_switch_asr(self._asr_engine_name)
-
     def _toggle_source(self) -> None:
         self._show_source = not self._show_source
         self._source_label.setVisible(self._show_source)
@@ -271,10 +251,6 @@ class SubtitleOverlayWindow(QWidget):
         if was_visible:
             self.show()
         self.update()
-
-    def set_asr_engine_label(self, engine_name: str) -> None:
-        self._asr_engine_name = engine_name
-        self._asr_btn.setText(self._format_asr_label())
 
     def set_translation_enabled_ui(self, enabled: bool) -> None:
         self._translation_enabled = enabled

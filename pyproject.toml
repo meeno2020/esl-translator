@@ -22,12 +22,6 @@ dependencies = [
     "pynput>=1.7.7",
 ]
 
-[project.optional-dependencies]
-gpu = [
-    "faster-whisper>=1.1.0",
-    "nvidia-cublas-cu12>=12.4.0,<12.9; sys_platform == 'win32'",
-]
-
 [dependency-groups]
 dev = [
     "pytest>=8.0.0",

@@ -22,7 +22,7 @@ def test_load_default_settings() -> None:
         default_path=Path("config.default.yaml"),
     )
     assert settings.audio.target_sample_rate == 16000
-    assert settings.asr.engine == "whisper"
+    assert settings.asr.api_base_url.endswith("/v1")
     assert "ollama" in settings.translation.providers
     assert "deepseek" in settings.translation.providers
 
