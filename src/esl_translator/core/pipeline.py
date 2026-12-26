@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import queue
+import re
 import threading
 import time
 from collections import deque
@@ -48,6 +49,60 @@ class _TranslationJob:
 
 EventCallback = Callable[[SubtitleEvent], None]
 StatusCallback = Callable[[str], None]
+
+
+_HALLUCINATION_EXACT = {
+    "请不吝点赞",
+    "请不吝点赞订阅",
+    "请不吝点赞订阅转发",
+    "请不吝点赞订阅转发打赏",
+    "请不吝点赞订阅转发打赏支持明镜与点点栏目",
+    "点赞订阅",
+    "感谢观看",
+    "谢谢观看",
+    "谢谢大家观看",
+    "感谢收看",
+    "优优独播剧场",
+    "中文字幕",
+    "未经作者授权禁止转载",
+    "thankyouforwatching",
+    "thanksforwatching",
+    "pleasesubscribe",
+    "likeandsubscribe",
+    "subtitlesbyamaraorg",
+    "amaraorg",
+}
+
+_HALLUCINATION_SUBSTRINGS = (
+    "请不吝点赞",
+    "转发打赏支持",
+    "明镜与点点栏目",
+    "由amara",
+    "amara.org",
+    "优优独播剧场",
+    "字幕由",
+    "字幕制作",
+    "subtitles by",
+    "captioned by",
+    "transcribed by",
+)
+
+_PUNCT_SPACE_RE = re.compile(r"[\s\W_]+", re.UNICODE)
+
+
+def is_asr_hallucination(text: str) -> bool:
+    """Detect classic Whisper silence/YouTube-dataset hallucination artifacts."""
+    cleaned = text.strip()
+    if not cleaned:
+        return True
+    lowered = cleaned.lower()
+    for sub in _HALLUCINATION_SUBSTRINGS:
+        if sub in lowered:
+            return True
+    norm = _PUNCT_SPACE_RE.sub("", lowered)
+    if norm in _HALLUCINATION_EXACT:
+        return True
+    return False
 
 
 def is_same_language(text: str, detected_lang: str, target_lang: str) -> bool:
@@ -306,6 +361,10 @@ class PipelineManager:
                 break
             assert segment is not None
 
+            # Skip near-silent segments before hitting ASR to prevent Whisper silence hallucinations
+            if segment.samples.size == 0 or float(np.sqrt(np.mean(segment.samples * segment.samples))) < 0.0025:
+                continue
+
             t_start = time.perf_counter()
             try:
                 with self._asr_lock:
@@ -318,7 +377,9 @@ class PipelineManager:
                 logger.exception("ASR transcription error: {}", exc)
                 continue
 
-            if not asr_res.text:
+            if not asr_res.text or is_asr_hallucination(asr_res.text):
+                if asr_res.text:
+                    logger.debug("Filtered ASR hallucination: {}", asr_res.text)
                 continue
 
             if segment.is_partial:

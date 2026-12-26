@@ -131,7 +131,7 @@ def test_pipeline_end_to_end_streaming() -> None:
     )
     pipeline.start()
     try:
-        audio.push(np.zeros(1600, dtype=np.float32))
+        audio.push(np.ones(1600, dtype=np.float32) * 0.1)
         deadline = time.time() + 3.0
         while time.time() < deadline:
             if any(e.is_final for e in events):
@@ -215,9 +215,9 @@ def test_asr_not_blocked_by_slow_failing_translator() -> None:
     pipeline.start()
     try:
         t0 = time.perf_counter()
-        audio.push(np.zeros(1600, dtype=np.float32))
-        audio.push(np.zeros(1600, dtype=np.float32))
-        audio.push(np.zeros(1600, dtype=np.float32))
+        audio.push(np.ones(1600, dtype=np.float32) * 0.1)
+        audio.push(np.ones(1600, dtype=np.float32) * 0.1)
+        audio.push(np.ones(1600, dtype=np.float32) * 0.1)
 
         deadline = time.time() + 1.5
         while time.time() < deadline:
@@ -287,9 +287,9 @@ def test_partial_and_final_reuse_same_utterance_id() -> None:
     )
     pipeline.start()
     try:
-        audio.push(np.zeros(1600, dtype=np.float32))
+        audio.push(np.ones(1600, dtype=np.float32) * 0.1)
         time.sleep(0.15)
-        audio.push(np.zeros(1600, dtype=np.float32))
+        audio.push(np.ones(1600, dtype=np.float32) * 0.1)
         deadline = time.time() + 2.0
         while time.time() < deadline:
             if any(e.is_final for e in events):

@@ -6,7 +6,19 @@ import os
 from pathlib import Path
 
 from esl_translator.config.settings import AppSettings, GlossaryPreset
+from esl_translator.core.pipeline import is_asr_hallucination
 from esl_translator.storage import TranscriptRepository
+
+
+def test_asr_hallucination_filter() -> None:
+    assert is_asr_hallucination("请不吝点赞 订阅 转发 打赏支持明镜与点点栏目") is True
+    assert is_asr_hallucination("请不吝点赞订阅") is True
+    assert is_asr_hallucination("Thanks for watching!") is True
+    assert is_asr_hallucination("Subtitles by the Amara.org community") is True
+    # Must NOT filter genuine meeting sentences
+    assert is_asr_hallucination("Thank you very much.") is False
+    assert is_asr_hallucination("Please subscribe to the Kafka event topic.") is False
+    assert is_asr_hallucination("感谢大家今天参加会议。") is False
 
 
 def test_chinese_substring_search_and_rename(tmp_path: Path) -> None:
