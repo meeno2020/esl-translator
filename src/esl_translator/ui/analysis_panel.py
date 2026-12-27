@@ -92,6 +92,7 @@ class AnalysisPanelWindow(QWidget):
         repo: TranscriptRepository,
         get_settings: Callable[[], AppSettings],
         get_active_session_id: Callable[[], int | None],
+        get_agenda_context: Callable[[], str] | None = None,
         on_speak_text: Callable[[str], None] | None = None,
         parent: QWidget | None = None,
     ) -> None:
@@ -99,6 +100,7 @@ class AnalysisPanelWindow(QWidget):
         self._repo = repo
         self._get_settings = get_settings
         self._get_active_session_id = get_active_session_id
+        self._get_agenda_context = get_agenda_context
         self._on_speak_text = on_speak_text
 
         self._assistant: MeetingAssistant | None = None
@@ -386,6 +388,7 @@ class AnalysisPanelWindow(QWidget):
         if self._busy:
             return
         context_text = self.refresh_context_badge()
+        agenda_text = self._get_agenda_context() if self._get_agenda_context is not None else ""
         assistant = self._ensure_assistant()
 
         if replace_live:
@@ -402,7 +405,7 @@ class AnalysisPanelWindow(QWidget):
 
         def _worker() -> None:
             try:
-                for token in assistant.ask_stream(prompt, context_text):
+                for token in assistant.ask_stream(prompt, context_text, agenda_context=agenda_text):
                     if self._cancel_event.is_set():
                         break
                     self._token_signal.emit(token)

@@ -24,6 +24,7 @@ class CopilotWorkspaceWindow(QMainWindow):
         self,
         history_widget: QWidget,
         analysis_widget: QWidget,
+        agenda_widget: QWidget | None = None,
         on_toggle_theme: Callable[[], None] | None = None,
         on_toggle_stealth: Callable[[bool], None] | None = None,
         on_open_settings: Callable[[], None] | None = None,
@@ -49,7 +50,18 @@ class CopilotWorkspaceWindow(QMainWindow):
             | QDockWidget.DockWidgetFeature.DockWidgetClosable
         )
 
-        # Dock 1: History & Live Transcript
+        # Dock 1: PPT / Speech / Live Script Agenda (optional left panel)
+        self.agenda_dock: QDockWidget | None = None
+        if agenda_widget is not None:
+            self.agenda_dock = QDockWidget("📑 本场 PPT / 议程大纲（可拖出独立）", self)
+            self.agenda_dock.setObjectName("dock_agenda")
+            self.agenda_dock.setFeatures(features)
+            agenda_widget.setWindowFlag(Qt.WindowType.Widget, True)
+            self.agenda_dock.setWidget(agenda_widget)
+            self.addDockWidget(Qt.DockWidgetArea.LeftDockWidgetArea, self.agenda_dock)
+            self.agenda_dock.topLevelChanged.connect(lambda _f: self._apply_stealth_all())
+
+        # Dock 2: History & Live Transcript
         self.history_dock = QDockWidget("📜 历史与实时逐字稿（可拖出独立）", self)
         self.history_dock.setObjectName("dock_history")
         self.history_dock.setFeatures(features)
@@ -57,13 +69,16 @@ class CopilotWorkspaceWindow(QMainWindow):
         self.history_dock.setWidget(history_widget)
         self.addDockWidget(Qt.DockWidgetArea.LeftDockWidgetArea, self.history_dock)
 
-        # Dock 2: AI Real-time Analysis & Teleprompter
+        # Dock 3: AI Real-time Analysis & Teleprompter
         self.analysis_dock = QDockWidget("🤖 AI 实时分析与提词（可拖出独立）", self)
         self.analysis_dock.setObjectName("dock_analysis")
         self.analysis_dock.setFeatures(features)
         analysis_widget.setWindowFlag(Qt.WindowType.Widget, True)
         self.analysis_dock.setWidget(analysis_widget)
         self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, self.analysis_dock)
+
+        if self.agenda_dock is not None:
+            self.splitDockWidget(self.agenda_dock, self.history_dock, Qt.Orientation.Horizontal)
 
         # Apply stealth whenever a dock floats out into its own top-level window
         self.history_dock.topLevelChanged.connect(lambda _f: self._apply_stealth_all())
@@ -79,6 +94,11 @@ class CopilotWorkspaceWindow(QMainWindow):
         self.addToolBar(Qt.ToolBarArea.TopToolBarArea, tb)
 
         # Toggle individual dock visibility (users choose which panels appear!)
+        if self.agenda_dock is not None:
+            agenda_act = self.agenda_dock.toggleViewAction()
+            agenda_act.setText("☑ PPT/脚本大纲")
+            tb.addAction(agenda_act)
+
         hist_act = self.history_dock.toggleViewAction()
         hist_act.setText("☑ 历史与逐字稿")
         tb.addAction(hist_act)
@@ -121,6 +141,8 @@ class CopilotWorkspaceWindow(QMainWindow):
 
     def _apply_stealth_all(self) -> None:
         set_window_capture_excluded(self, self._stealth)
+        if self.agenda_dock is not None and self.agenda_dock.isFloating():
+            set_window_capture_excluded(self.agenda_dock, self._stealth)
         if self.history_dock.isFloating():
             set_window_capture_excluded(self.history_dock, self._stealth)
         if self.analysis_dock.isFloating():

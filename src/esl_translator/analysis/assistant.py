@@ -118,6 +118,7 @@ class MeetingAssistant:
         self,
         question: str,
         transcript_context: str,
+        agenda_context: str = "",
     ) -> Iterator[str]:
         cleaned_q = question.strip()
         if not cleaned_q:
@@ -125,10 +126,15 @@ class MeetingAssistant:
 
         is_qwen3 = "qwen3" in self._provider.model.lower()
         system_content = ANALYSIS_SYSTEM_PROMPT
+        if agenda_context.strip():
+            system_content += (
+                "\n\n=== 本场会议 PPT / 演讲稿 / 直播大纲资料 ===\n"
+                f"{agenda_context.strip()}"
+            )
         if transcript_context.strip():
             system_content += f"\n\n=== 最新逐字稿上下文 ===\n{transcript_context.strip()}"
         else:
-            system_content += "\n\n（当前尚未采集到逐字稿，请直接回答用户问题或提醒用户先开始监听。）"
+            system_content += "\n\n（当前尚未采集到逐字稿，请结合上述大纲资料或直接回答用户问题。）"
 
         user_payload = f"/no_think\n{cleaned_q}" if (is_qwen3 and self._no_think) else cleaned_q
 

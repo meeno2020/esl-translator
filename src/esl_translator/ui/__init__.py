@@ -1,3 +1,4 @@
+from esl_translator.ui.agenda_panel import AgendaPanelWindow
 from esl_translator.ui.analysis_panel import AnalysisPanelWindow
 from esl_translator.ui.history_dialog import HistoryDialog
 from esl_translator.ui.overlay import SubtitleOverlayWindow
@@ -7,6 +8,7 @@ from esl_translator.ui.tray import AppSystemTray
 from esl_translator.ui.workspace import CopilotWorkspaceWindow
 
 __all__ = [
+    "AgendaPanelWindow",
     "AnalysisPanelWindow",
     "AppSystemTray",
     "CopilotWorkspaceWindow",

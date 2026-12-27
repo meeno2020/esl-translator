@@ -24,6 +24,7 @@ from esl_translator.storage import TranscriptRepository, export_session
 from esl_translator.translate import OpenAICompatibleTranslator
 from esl_translator.tts import EdgeTTSEngine
 from esl_translator.ui import (
+    AgendaPanelWindow,
     AnalysisPanelWindow,
     AppSystemTray,
     CopilotWorkspaceWindow,
@@ -92,6 +93,7 @@ def main() -> None:
 
     history_dialog_holder: dict[str, HistoryDialog | None] = {"dialog": None}
     analysis_panel_holder: dict[str, AnalysisPanelWindow | None] = {"panel": None}
+    agenda_panel_holder: dict[str, AgendaPanelWindow | None] = {"agenda": None}
     workspace_holder: dict[str, CopilotWorkspaceWindow | None] = {"workspace": None}
 
     def _speak_english_reply(text: str) -> None:
@@ -340,6 +342,25 @@ def main() -> None:
         dlg.activateWindow()
         dlg.exec()
 
+    def _trigger_ai_from_agenda(prompt: str, label: str) -> None:
+        panel = _ensure_analysis_panel()
+        ws = workspace_holder["workspace"]
+        if ws is not None and ws.isVisible():
+            ws.analysis_dock.show()
+            ws.analysis_dock.raise_()
+        else:
+            panel.show()
+            panel.raise_()
+            panel.activateWindow()
+        panel.ask_question(prompt, display_label=label)
+
+    def _ensure_agenda_panel() -> AgendaPanelWindow:
+        ag = agenda_panel_holder["agenda"]
+        if ag is None:
+            ag = AgendaPanelWindow(on_trigger_ai=_trigger_ai_from_agenda)
+            agenda_panel_holder["agenda"] = ag
+        return ag
+
     def _ensure_analysis_panel() -> AnalysisPanelWindow:
         panel = analysis_panel_holder["panel"]
         if panel is None:
@@ -347,6 +368,9 @@ def main() -> None:
                 repo=repo,
                 get_settings=lambda: state["settings"],  # type: ignore[return-value]
                 get_active_session_id=lambda: state["session_id"] if isinstance(state["session_id"], int) else None,
+                get_agenda_context=lambda: agenda_panel_holder["agenda"].get_agenda_context()
+                if agenda_panel_holder["agenda"] is not None
+                else "",
                 on_speak_text=_speak_english_reply,
             )
             analysis_panel_holder["panel"] = panel
@@ -369,12 +393,14 @@ def main() -> None:
     def open_workspace() -> None:
         ws = workspace_holder["workspace"]
         if ws is None:
+            ag = _ensure_agenda_panel()
             hist = _ensure_history_panel()
             panel = _ensure_analysis_panel()
             cur: AppSettings = state["settings"]  # type: ignore[assignment]
             ws = CopilotWorkspaceWindow(
                 history_widget=hist,
                 analysis_widget=panel,
+                agenda_widget=ag,
                 on_toggle_theme=_toggle_theme_quick,
                 on_toggle_stealth=_apply_stealth_everywhere,
                 on_open_settings=open_settings,
