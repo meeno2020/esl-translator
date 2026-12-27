@@ -133,6 +133,14 @@ class GlossaryPreset(BaseModel):
     glossary: str = ""
 
 
+class ObsSection(BaseModel):
+    port: int = 18080
+    display_mode: str = "bilingual"  # bilingual | target_only | source_only
+    font_size: int = 36
+    profanity_filter: bool = True
+    banned_words: str = ""
+
+
 class AppSettings(BaseModel):
     app: AppSection = Field(default_factory=AppSection)
     audio: AudioSection = Field(default_factory=AudioSection)
@@ -142,6 +150,7 @@ class AppSettings(BaseModel):
     overlay: OverlaySection = Field(default_factory=OverlaySection)
     reverse: ReverseSection = Field(default_factory=ReverseSection)
     analysis: AnalysisSection = Field(default_factory=AnalysisSection)
+    obs: ObsSection = Field(default_factory=ObsSection)
     active_preset: str = ""
     presets: list[GlossaryPreset] = Field(
         default_factory=lambda: [

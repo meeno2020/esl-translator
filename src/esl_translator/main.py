@@ -20,6 +20,7 @@ from esl_translator.audio.mic_and_output import (
 )
 from esl_translator.config import AppSettings, load_settings, save_settings
 from esl_translator.core import PipelineManager, ReverseEvent, ReverseInterpreter, SubtitleEvent
+from esl_translator.obs import OBSSubtitleServer, ProfanityFilter
 from esl_translator.storage import TranscriptRepository, export_session
 from esl_translator.translate import OpenAICompatibleTranslator
 from esl_translator.tts import EdgeTTSEngine
@@ -29,6 +30,7 @@ from esl_translator.ui import (
     AppSystemTray,
     CopilotWorkspaceWindow,
     HistoryDialog,
+    OBSDirectorPanel,
     SettingsDialog,
     SubtitleOverlayWindow,
     apply_app_theme,
@@ -87,6 +89,16 @@ def main() -> None:
     apply_app_theme(app, settings.overlay.theme)
     models = ModelManager(settings.resolve_models_dir())
     repo = TranscriptRepository(settings.resolve_data_dir() / "transcripts.db")
+    obs_server = OBSSubtitleServer(
+        port=settings.obs.port,
+        display_mode=settings.obs.display_mode,
+        font_size=settings.obs.font_size,
+    )
+    profanity_filter = ProfanityFilter(
+        words_text=settings.obs.banned_words,
+        enabled=settings.obs.profanity_filter,
+    )
+    latest_subtitle_holder: dict[str, tuple[str, str]] = {"latest": ("", "")}
 
     provider_cfg = settings.translation.get_active_provider()
     provider_label = f"{settings.translation.active_provider}: {provider_cfg.model}"
@@ -94,6 +106,7 @@ def main() -> None:
     history_dialog_holder: dict[str, HistoryDialog | None] = {"dialog": None}
     analysis_panel_holder: dict[str, AnalysisPanelWindow | None] = {"panel": None}
     agenda_panel_holder: dict[str, AgendaPanelWindow | None] = {"agenda": None}
+    obs_panel_holder: dict[str, OBSDirectorPanel | None] = {"obs": None}
     workspace_holder: dict[str, CopilotWorkspaceWindow | None] = {"workspace": None}
 
     def _speak_english_reply(text: str) -> None:
@@ -135,7 +148,33 @@ def main() -> None:
             panel.utterance_added.emit(sid)
 
     def _handle_pipeline_event(ev: SubtitleEvent) -> None:
+        safe_src, _ = profanity_filter.sanitize(ev.source_text)
+        safe_dst, _ = profanity_filter.sanitize(ev.translated_text)
+        if safe_src != ev.source_text or safe_dst != ev.translated_text:
+            ev = SubtitleEvent(
+                utterance_id=ev.utterance_id,
+                source_text=safe_src,
+                translated_text=safe_dst,
+                language=ev.language,
+                is_partial=ev.is_partial,
+                is_final=ev.is_final,
+                skipped_translation=ev.skipped_translation,
+                asr_ms=ev.asr_ms,
+                ttft_ms=ev.ttft_ms,
+                total_ms=ev.total_ms,
+                timestamp=ev.timestamp,
+                error=ev.error,
+            )
+
         window.subtitle_received.emit(ev)
+        if ev.source_text:
+            latest_subtitle_holder["latest"] = (ev.source_text, ev.translated_text)
+            obs_server.publish_subtitle(
+                source_text=ev.source_text,
+                translated_text=ev.translated_text,
+                speaker="other",
+                is_partial=ev.is_partial,
+            )
         if ev.is_final and ev.source_text:
             sid = state["session_id"]
             saved_uids: set[int] = state["saved_uids"]  # type: ignore[assignment]
@@ -170,6 +209,15 @@ def main() -> None:
             total_ms=rev.total_ms,
         )
         window.subtitle_received.emit(ev)
+        safe_src, _ = profanity_filter.sanitize(rev.source_text)
+        safe_dst, _ = profanity_filter.sanitize(rev.translated_text)
+        latest_subtitle_holder["latest"] = (safe_src, safe_dst)
+        obs_server.publish_subtitle(
+            source_text=safe_src,
+            translated_text=safe_dst,
+            speaker="self",
+            is_partial=False,
+        )
         sid = state["session_id"]
         if isinstance(sid, int):
             try:
@@ -390,17 +438,31 @@ def main() -> None:
             history_dialog_holder["dialog"] = dlg
         return dlg
 
+    def _ensure_obs_panel() -> OBSDirectorPanel:
+        panel = obs_panel_holder["obs"]
+        if panel is None:
+            panel = OBSDirectorPanel(
+                obs_server=obs_server,
+                profanity_filter=profanity_filter,
+                get_settings=lambda: state["settings"],  # type: ignore[return-value]
+                get_latest_subtitle=lambda: latest_subtitle_holder["latest"],
+            )
+            obs_panel_holder["obs"] = panel
+        return panel
+
     def open_workspace() -> None:
         ws = workspace_holder["workspace"]
         if ws is None:
             ag = _ensure_agenda_panel()
             hist = _ensure_history_panel()
             panel = _ensure_analysis_panel()
+            obs_p = _ensure_obs_panel()
             cur: AppSettings = state["settings"]  # type: ignore[assignment]
             ws = CopilotWorkspaceWindow(
                 history_widget=hist,
                 analysis_widget=panel,
                 agenda_widget=ag,
+                obs_widget=obs_p,
                 on_toggle_theme=_toggle_theme_quick,
                 on_toggle_stealth=_apply_stealth_everywhere,
                 on_open_settings=open_settings,
@@ -572,6 +634,7 @@ def main() -> None:
         hist = history_dialog_holder["dialog"]
         if hist is not None:
             hist.close()
+        obs_server.stop()
         _stop_current_pipeline()
         repo.close()
 

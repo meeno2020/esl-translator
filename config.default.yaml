@@ -90,3 +90,10 @@ analysis:
   temperature: 0.3
   timeout_seconds: 45.0
   no_think: true                 # Qwen3 模型默认关闭长思考以加快实时建议响应
+
+obs:
+  port: 18080                    # OBS 浏览器源地址: http://127.0.0.1:18080/obs
+  display_mode: "bilingual"      # bilingual (双语) | target_only (仅译文) | source_only (仅原文)
+  font_size: 36
+  profanity_filter: true         # 违禁词/敏感词自动打码 ***
+  banned_words: ""               # 自定义敏感词（逗号或换行分隔）

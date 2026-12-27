@@ -24,6 +24,7 @@ class CopilotWorkspaceWindow(QMainWindow):
         history_widget: QWidget,
         analysis_widget: QWidget,
         agenda_widget: QWidget | None = None,
+        obs_widget: QWidget | None = None,
         on_toggle_theme: Callable[[], None] | None = None,
         on_toggle_stealth: Callable[[bool], None] | None = None,
         on_open_settings: Callable[[], None] | None = None,
@@ -79,6 +80,18 @@ class CopilotWorkspaceWindow(QMainWindow):
         if self.agenda_dock is not None:
             self.splitDockWidget(self.agenda_dock, self.history_dock, Qt.Orientation.Horizontal)
 
+        # Dock 4: Streamer OBS Director Panel (hidden by default; 1-click toggle for streamers)
+        self.obs_dock: QDockWidget | None = None
+        if obs_widget is not None:
+            self.obs_dock = QDockWidget("📺 主播 OBS 导播台（可拖出独立）", self)
+            self.obs_dock.setObjectName("dock_obs")
+            self.obs_dock.setFeatures(features)
+            obs_widget.setWindowFlag(Qt.WindowType.Widget, True)
+            self.obs_dock.setWidget(obs_widget)
+            self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, self.obs_dock)
+            self.obs_dock.hide()
+            self.obs_dock.topLevelChanged.connect(lambda _f: self._apply_stealth_all())
+
         # Apply stealth whenever a dock floats out into its own top-level window
         self.history_dock.topLevelChanged.connect(lambda _f: self._apply_stealth_all())
         self.analysis_dock.topLevelChanged.connect(lambda _f: self._apply_stealth_all())
@@ -123,6 +136,8 @@ class CopilotWorkspaceWindow(QMainWindow):
             self._add_dock_pill(tb, self.agenda_dock, "PPT / 脚本大纲")
         self._add_dock_pill(tb, self.history_dock, "历史与逐字稿")
         self._add_dock_pill(tb, self.analysis_dock, "AI 分析与提词")
+        if self.obs_dock is not None:
+            self._add_dock_pill(tb, self.obs_dock, "主播 OBS")
 
         spacer = QWidget()
         spacer.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
@@ -172,6 +187,8 @@ class CopilotWorkspaceWindow(QMainWindow):
         set_window_capture_excluded(self, self._stealth)
         if self.agenda_dock is not None and self.agenda_dock.isFloating():
             set_window_capture_excluded(self.agenda_dock, self._stealth)
+        if self.obs_dock is not None and self.obs_dock.isFloating():
+            set_window_capture_excluded(self.obs_dock, self._stealth)
         if self.history_dock.isFloating():
             set_window_capture_excluded(self.history_dock, self._stealth)
         if self.analysis_dock.isFloating():
