@@ -1,7 +1,8 @@
-"""Real-time LLM analysis & suggestion side panel with streaming Markdown output."""
+"""Real-time LLM analysis & suggestion panel with interactive English reply cards (Copy & Speak)."""
 
 from __future__ import annotations
 
+import re
 import threading
 import time
 from pathlib import Path
@@ -10,7 +11,9 @@ from typing import Callable
 from loguru import logger
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
+    QApplication,
     QFileDialog,
+    QFrame,
     QHBoxLayout,
     QLabel,
     QLineEdit,
@@ -28,22 +31,60 @@ from esl_translator.analysis.assistant import (
 )
 from esl_translator.config.settings import AppSettings
 from esl_translator.storage import TranscriptRepository
+from esl_translator.ui.stealth import set_window_capture_excluded
+
+_QUOTED_EN_RE = re.compile(r'["“]([A-Za-z][A-Za-z0-9\s,\.\'\-\?\!;:]{14,240})["”]')
+
+
+def extract_english_suggestions(markdown_text: str, max_cards: int = 3) -> list[str]:
+    """Extract up to max_cards clean English reply sentences from LLM Markdown output."""
+    if not markdown_text:
+        return []
+    candidates: list[str] = []
+    seen: set[str] = set()
+
+    for m in _QUOTED_EN_RE.finditer(markdown_text):
+        sent = m.group(1).strip()
+        key = sent.lower()
+        if sent and key not in seen:
+            seen.add(key)
+            candidates.append(sent)
+            if len(candidates) >= max_cards:
+                return candidates
+
+    # Fallback: standalone English lines (e.g., bullet items without quotes)
+    for raw_line in markdown_text.splitlines():
+        line = re.sub(r"^[\s\-\*\d\.\)>`]+", "", raw_line).strip()
+        line = line.strip("*_`\"'“” ")
+        if len(line) < 18 or len(line) > 220:
+            continue
+        ascii_letters = sum(1 for ch in line if ch.isascii() and ch.isalpha())
+        cjk = sum(1 for ch in line if "\u4e00" <= ch <= "\u9fff")
+        if ascii_letters >= 14 and cjk == 0:
+            key = line.lower()
+            if key not in seen:
+                seen.add(key)
+                candidates.append(line)
+                if len(candidates) >= max_cards:
+                    break
+    return candidates
 
 
 class AnalysisPanelWindow(QWidget):
-    """Non-modal side panel for real-time Q&A, live auto-summary, and meeting minutes."""
+    """Dockable or standalone side panel for real-time Q&A, live tracking, and clickable reply cards."""
 
     utterance_added = Signal(int)
     _token_signal = Signal(str)
     _done_signal = Signal()
     _error_signal = Signal(str)
+    _speak_status_signal = Signal(str)
 
     AUTO_ANALYSIS_EVERY_N = 5
     AUTO_ANALYSIS_PROMPT = (
         "请基于最新逐字稿，用极简结构实时输出：\n"
         "1. **刚刚在讨论什么**（2-3 条简短要点）\n"
         "2. **风险/注意点或关键结论**（1-2 条）\n"
-        "3. **推荐英文回应**（给 1 句最自然得体的英文发言建议 + 中文释义）"
+        "3. **推荐英文回应**（给 1-2 句最自然得体的英文发言建议，英文句请用双引号括起，并附中文释义）"
     )
 
     def __init__(
@@ -51,12 +92,14 @@ class AnalysisPanelWindow(QWidget):
         repo: TranscriptRepository,
         get_settings: Callable[[], AppSettings],
         get_active_session_id: Callable[[], int | None],
+        on_speak_text: Callable[[str], None] | None = None,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
         self._repo = repo
         self._get_settings = get_settings
         self._get_active_session_id = get_active_session_id
+        self._on_speak_text = on_speak_text
 
         self._assistant: MeetingAssistant | None = None
         self._assistant_signature: tuple[str, str, str, bool] | None = None
@@ -68,14 +111,15 @@ class AnalysisPanelWindow(QWidget):
         self._markdown_blocks: list[str] = []
         self._current_answer_parts: list[str] = []
 
-        self.setWindowTitle("ESL Translator — AI 实时分析助手")
+        self.setWindowTitle("ESL Translator — AI 实时分析与提词助手")
         self.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint, True)
-        self.resize(480, 620)
+        self.resize(500, 660)
 
         self.utterance_added.connect(self._on_utterance_added)
         self._token_signal.connect(self._on_token)
         self._done_signal.connect(self._on_done)
         self._error_signal.connect(self._on_error)
+        self._speak_status_signal.connect(lambda msg: self._ctx_label.setText(msg))
 
         self._build_ui()
         self.refresh_context_badge()
@@ -88,7 +132,7 @@ class AnalysisPanelWindow(QWidget):
         # Header status & utility actions
         header = QHBoxLayout()
         self._ctx_label = QLabel("上下文: 尚未加载逐字稿")
-        self._ctx_label.setStyleSheet("color: #475569; font-size: 12px;")
+        self._ctx_label.setStyleSheet("font-size: 12px;")
         header.addWidget(self._ctx_label, stretch=1)
 
         self._unpin_btn = QPushButton("切回实时")
@@ -97,7 +141,7 @@ class AnalysisPanelWindow(QWidget):
         header.addWidget(self._unpin_btn)
 
         self._auto_btn = QPushButton("实时追踪: 关")
-        self._auto_btn.setToolTip(f"开启后每新增 {self.AUTO_ANALYSIS_EVERY_N} 句逐字稿自动刷新一次实时要点与英文建议")
+        self._auto_btn.setToolTip(f"开启后每新增 {self.AUTO_ANALYSIS_EVERY_N} 句逐字稿自动刷新实时要点与英文建议")
         self._auto_btn.clicked.connect(self._toggle_auto_live)
         header.addWidget(self._auto_btn)
 
@@ -118,11 +162,7 @@ class AnalysisPanelWindow(QWidget):
         row2 = QHBoxLayout()
         for idx, (label, prompt) in enumerate(QUICK_PROMPTS):
             btn = QPushButton(label)
-            btn.setStyleSheet(
-                "QPushButton { background: #EFF6FF; color: #1D4ED8; border: 1px solid #BFDBFE; "
-                "border-radius: 6px; padding: 5px 8px; font-size: 12px; }"
-                "QPushButton:hover { background: #DBEAFE; }"
-            )
+            btn.setProperty("variant", "chip")
             btn.clicked.connect(lambda _checked=False, p=prompt, t=label: self.ask_question(p, display_label=t))
             (row1 if idx < 2 else row2).addWidget(btn)
         root.addLayout(row1)
@@ -132,9 +172,18 @@ class AnalysisPanelWindow(QWidget):
         self._viewer = QTextBrowser()
         self._viewer.setOpenExternalLinks(True)
         self._viewer.setPlaceholderText(
-            "点击上方快捷按钮，或在下方输入任何问题（例如：'对方刚才说的 SLA 是什么意思？给我一个礼貌的英文追问'）。"
+            "点击上方快捷按钮，或在下方输入任何问题。\n"
+            "当 AI 生成英文回复建议时，下方会自动出现可一键「复制」或「播报进会议」的卡片！"
         )
         root.addWidget(self._viewer, stretch=1)
+
+        # Interactive clickable English reply cards container
+        self._cards_frame = QFrame()
+        self._cards_layout = QVBoxLayout(self._cards_frame)
+        self._cards_layout.setContentsMargins(0, 0, 0, 0)
+        self._cards_layout.setSpacing(6)
+        self._cards_frame.setVisible(False)
+        root.addWidget(self._cards_frame)
 
         # Bottom input bar
         input_row = QHBoxLayout()
@@ -144,16 +193,82 @@ class AnalysisPanelWindow(QWidget):
         input_row.addWidget(self._input_edit, stretch=1)
 
         self._send_btn = QPushButton("发送")
+        self._send_btn.setProperty("variant", "primary")
         self._send_btn.setFixedWidth(72)
-        self._send_btn.setStyleSheet(
-            "QPushButton { background: #2563EB; color: white; border: none; "
-            "border-radius: 6px; padding: 6px 12px; font-weight: bold; }"
-            "QPushButton:hover { background: #1D4ED8; }"
-        )
         self._send_btn.clicked.connect(self._on_send_clicked)
         input_row.addWidget(self._send_btn)
 
         root.addLayout(input_row)
+
+    def showEvent(self, event) -> None:  # noqa: N802
+        super().showEvent(event)
+        settings = self._get_settings()
+        set_window_capture_excluded(self, settings.overlay.stealth_mode)
+
+    def _clear_reply_cards(self) -> None:
+        while self._cards_layout.count():
+            item = self._cards_layout.takeAt(0)
+            w = item.widget()
+            if w is not None:
+                w.deleteLater()
+        self._cards_frame.setVisible(False)
+
+    def _rebuild_reply_cards(self, answer_markdown: str) -> None:
+        self._clear_reply_cards()
+        suggestions = extract_english_suggestions(answer_markdown, max_cards=3)
+        if not suggestions:
+            return
+
+        title = QLabel("⚡ 可直接使用的英文回复卡（点击复制或直接播报进会议）：")
+        title.setStyleSheet("font-size: 12px; font-weight: bold;")
+        self._cards_layout.addWidget(title)
+
+        for sent in suggestions:
+            card = QFrame()
+            card.setFrameShape(QFrame.Shape.StyledPanel)
+            row = QHBoxLayout(card)
+            row.setContentsMargins(8, 6, 8, 6)
+            row.setSpacing(6)
+
+            lbl = QLabel(sent)
+            lbl.setWordWrap(True)
+            row.addWidget(lbl, stretch=1)
+
+            copy_btn = QPushButton("📋 复制")
+            copy_btn.setFixedWidth(64)
+            copy_btn.clicked.connect(lambda _c=False, s=sent: self._copy_reply(s))
+            row.addWidget(copy_btn)
+
+            if self._on_speak_text is not None:
+                speak_btn = QPushButton("🔊 播报")
+                speak_btn.setProperty("variant", "primary")
+                speak_btn.setFixedWidth(68)
+                speak_btn.setToolTip("直接用英文 TTS 播报至虚拟麦克风 (VB-Cable)")
+                speak_btn.clicked.connect(lambda _c=False, s=sent: self._speak_reply(s))
+                row.addWidget(speak_btn)
+
+            self._cards_layout.addWidget(card)
+
+        self._cards_frame.setVisible(True)
+
+    def _copy_reply(self, text: str) -> None:
+        QApplication.clipboard().setText(text)
+        self._ctx_label.setText(f"✓ 已复制英文回复: {text[:36]}...")
+
+    def _speak_reply(self, text: str) -> None:
+        if self._on_speak_text is None:
+            return
+        self._ctx_label.setText(f"🔊 正在播报至虚拟麦克风: {text[:36]}...")
+
+        def _worker() -> None:
+            try:
+                assert self._on_speak_text is not None
+                self._on_speak_text(text)
+                self._speak_status_signal.emit(f"✓ 已播报英文回复: {text[:36]}...")
+            except Exception as exc:
+                self._speak_status_signal.emit(f"播报失败: {exc}")
+
+        threading.Thread(target=_worker, daemon=True).start()
 
     def pin_session(self, session_id: int | None) -> None:
         """Pin analysis to a specific historical session, or None to follow the live session."""
@@ -223,10 +338,9 @@ class AnalysisPanelWindow(QWidget):
         self._pending_new_utterances = 0
         if self._auto_live:
             self._auto_btn.setText("实时追踪: 开")
-            self._auto_btn.setStyleSheet(
-                "QPushButton { background: #16A34A; color: white; border: none; "
-                "border-radius: 6px; padding: 4px 8px; font-size: 12px; }"
-            )
+            self._auto_btn.setProperty("variant", "success")
+            self._auto_btn.style().unpolish(self._auto_btn)
+            self._auto_btn.style().polish(self._auto_btn)
             if not self._busy:
                 self.ask_question(
                     self.AUTO_ANALYSIS_PROMPT,
@@ -235,7 +349,9 @@ class AnalysisPanelWindow(QWidget):
                 )
         else:
             self._auto_btn.setText("实时追踪: 关")
-            self._auto_btn.setStyleSheet("")
+            self._auto_btn.setProperty("variant", "")
+            self._auto_btn.style().unpolish(self._auto_btn)
+            self._auto_btn.style().polish(self._auto_btn)
 
     def _on_utterance_added(self, _session_id: int) -> None:
         if not self.isVisible():
@@ -273,7 +389,6 @@ class AnalysisPanelWindow(QWidget):
         assistant = self._ensure_assistant()
 
         if replace_live:
-            # Keep auto-live view crisp by showing latest live digest cleanly
             self._markdown_blocks = []
 
         title = display_label or prompt
@@ -306,6 +421,7 @@ class AnalysisPanelWindow(QWidget):
         answer = "".join(self._current_answer_parts).strip()
         if answer:
             self._markdown_blocks.append(answer + "\n\n---")
+            self._rebuild_reply_cards(answer)
         self._current_answer_parts = []
         self._busy = False
         self._send_btn.setText("发送")
@@ -332,6 +448,7 @@ class AnalysisPanelWindow(QWidget):
             self._cancel_event.set()
         self._markdown_blocks.clear()
         self._current_answer_parts.clear()
+        self._clear_reply_cards()
         if self._assistant is not None:
             self._assistant.reset_chat()
         self._viewer.clear()

@@ -13,7 +13,11 @@ from PySide6.QtWidgets import QApplication, QFileDialog, QMessageBox, QSystemTra
 from esl_translator.analysis import MeetingAssistant, format_transcript_context
 from esl_translator.asr import ASREngine, ModelManager, OpenAICompatibleASREngine
 from esl_translator.audio import WasapiLoopbackCapture
-from esl_translator.audio.mic_and_output import list_input_microphones, list_output_devices
+from esl_translator.audio.mic_and_output import (
+    list_input_microphones,
+    list_output_devices,
+    play_audio_to_device,
+)
 from esl_translator.config import AppSettings, load_settings, save_settings
 from esl_translator.core import PipelineManager, ReverseEvent, ReverseInterpreter, SubtitleEvent
 from esl_translator.storage import TranscriptRepository, export_session
@@ -22,10 +26,13 @@ from esl_translator.tts import EdgeTTSEngine
 from esl_translator.ui import (
     AnalysisPanelWindow,
     AppSystemTray,
+    CopilotWorkspaceWindow,
     HistoryDialog,
     SettingsDialog,
     SubtitleOverlayWindow,
+    apply_app_theme,
 )
+from esl_translator.ui.stealth import set_window_capture_excluded
 from esl_translator.vad import SileroVAD
 
 
@@ -76,6 +83,7 @@ def main() -> None:
     # Prevent closing non-modal child windows (History / AI / Settings) from terminating
     # the app when the main SubtitleOverlayWindow uses Qt.WindowType.Tool.
     app.setQuitOnLastWindowClosed(False)
+    apply_app_theme(app, settings.overlay.theme)
     models = ModelManager(settings.resolve_models_dir())
     repo = TranscriptRepository(settings.resolve_data_dir() / "transcripts.db")
 
@@ -84,6 +92,37 @@ def main() -> None:
 
     history_dialog_holder: dict[str, HistoryDialog | None] = {"dialog": None}
     analysis_panel_holder: dict[str, AnalysisPanelWindow | None] = {"panel": None}
+    workspace_holder: dict[str, CopilotWorkspaceWindow | None] = {"workspace": None}
+
+    def _speak_english_reply(text: str) -> None:
+        cur: AppSettings = state["settings"]  # type: ignore[assignment]
+        tts = EdgeTTSEngine(voice=cur.reverse.tts_voice, rate=cur.reverse.tts_rate)
+        audio = tts.synthesize(text)
+        play_audio_to_device(audio.samples, audio.sample_rate, cur.reverse.output_device)
+
+    def _apply_stealth_everywhere(enabled: bool) -> None:
+        cur: AppSettings = state["settings"]  # type: ignore[assignment]
+        cur.overlay.stealth_mode = enabled
+        if window.is_stealth != enabled:
+            window.set_stealth_mode(enabled)
+        ws = workspace_holder["workspace"]
+        if ws is not None:
+            ws.set_stealth_mode(enabled)
+        hist = history_dialog_holder["dialog"]
+        if hist is not None and hist.parent() is None:
+            set_window_capture_excluded(hist, enabled)
+        panel = analysis_panel_holder["panel"]
+        if panel is not None and panel.parent() is None:
+            set_window_capture_excluded(panel, enabled)
+
+    def _toggle_theme_quick() -> None:
+        cur: AppSettings = state["settings"]  # type: ignore[assignment]
+        cur.overlay.theme = "light" if cur.overlay.theme == "dark" else "dark"
+        apply_app_theme(app, cur.overlay.theme)
+        save_settings(cur)
+        window.status_received.emit(
+            f"已切换全局主题 -> {'暗夜磨砂玻璃' if cur.overlay.theme == 'dark' else '极简浅色毛玻璃'}"
+        )
 
     def _notify_utterance_saved(sid: int) -> None:
         hist = history_dialog_holder["dialog"]
@@ -274,7 +313,9 @@ def main() -> None:
         def _apply(updated: AppSettings) -> None:
             state["settings"] = updated
             save_settings(updated)
+            apply_app_theme(app, updated.overlay.theme)
             window.apply_overlay_config(updated.overlay)
+            _apply_stealth_everywhere(updated.overlay.stealth_mode)
             window.set_translation_enabled_ui(updated.translation.enabled)
             p_cfg = updated.translation.get_active_provider()
             window.status_received.emit(
@@ -306,16 +347,60 @@ def main() -> None:
                 repo=repo,
                 get_settings=lambda: state["settings"],  # type: ignore[return-value]
                 get_active_session_id=lambda: state["session_id"] if isinstance(state["session_id"], int) else None,
+                on_speak_text=_speak_english_reply,
             )
             analysis_panel_holder["panel"] = panel
         return panel
 
+    def _ensure_history_panel() -> HistoryDialog:
+        cur: AppSettings = state["settings"]  # type: ignore[assignment]
+        dlg = history_dialog_holder["dialog"]
+        if dlg is None:
+            dlg = HistoryDialog(
+                repo=repo,
+                default_export_dir=cur.resolve_data_dir() / "exports",
+                on_send_to_ai=_send_session_to_ai,
+                on_ai_rename=_ai_rename_session,
+                parent=None,
+            )
+            history_dialog_holder["dialog"] = dlg
+        return dlg
+
+    def open_workspace() -> None:
+        ws = workspace_holder["workspace"]
+        if ws is None:
+            hist = _ensure_history_panel()
+            panel = _ensure_analysis_panel()
+            cur: AppSettings = state["settings"]  # type: ignore[assignment]
+            ws = CopilotWorkspaceWindow(
+                history_widget=hist,
+                analysis_widget=panel,
+                on_toggle_theme=_toggle_theme_quick,
+                on_toggle_stealth=_apply_stealth_everywhere,
+                on_open_settings=open_settings,
+                stealth_mode=cur.overlay.stealth_mode,
+            )
+            workspace_holder["workspace"] = ws
+        else:
+            if history_dialog_holder["dialog"] is not None:
+                history_dialog_holder["dialog"].refresh()
+            if analysis_panel_holder["panel"] is not None:
+                analysis_panel_holder["panel"].refresh_context_badge()
+        ws.show()
+        ws.raise_()
+        ws.activateWindow()
+
     def _send_session_to_ai(session_id: int) -> None:
         panel = _ensure_analysis_panel()
         panel.pin_session(session_id)
-        panel.show()
-        panel.raise_()
-        panel.activateWindow()
+        ws = workspace_holder["workspace"]
+        if ws is not None and ws.isVisible():
+            ws.analysis_dock.show()
+            ws.analysis_dock.raise_()
+        else:
+            panel.show()
+            panel.raise_()
+            panel.activateWindow()
 
     def _ai_rename_session(session_id: int) -> str:
         cur: AppSettings = state["settings"]  # type: ignore[assignment]
@@ -339,29 +424,40 @@ def main() -> None:
             assistant.close()
 
     def open_history() -> None:
+        ws = workspace_holder["workspace"]
+        if ws is not None:
+            ws.history_dock.show()
+            if not ws.history_dock.isFloating():
+                ws.show()
+                ws.raise_()
+            if history_dialog_holder["dialog"] is not None:
+                history_dialog_holder["dialog"].refresh()
+            return
+        dlg = _ensure_history_panel()
+        dlg.refresh()
         cur: AppSettings = state["settings"]  # type: ignore[assignment]
-        dlg = history_dialog_holder["dialog"]
-        if dlg is None:
-            dlg = HistoryDialog(
-                repo=repo,
-                default_export_dir=cur.resolve_data_dir() / "exports",
-                on_send_to_ai=_send_session_to_ai,
-                on_ai_rename=_ai_rename_session,
-                parent=None,
-            )
-            history_dialog_holder["dialog"] = dlg
-        else:
-            dlg.refresh()
+        set_window_capture_excluded(dlg, cur.overlay.stealth_mode)
         dlg.show()
         dlg.raise_()
         dlg.activateWindow()
 
     def toggle_analysis_panel() -> None:
+        ws = workspace_holder["workspace"]
+        if ws is not None:
+            ws.analysis_dock.show()
+            if not ws.analysis_dock.isFloating():
+                ws.show()
+                ws.raise_()
+            if analysis_panel_holder["panel"] is not None:
+                analysis_panel_holder["panel"].refresh_context_badge()
+            return
         panel = _ensure_analysis_panel()
         if panel.isVisible():
             panel.hide()
         else:
             panel.refresh_context_badge()
+            cur: AppSettings = state["settings"]  # type: ignore[assignment]
+            set_window_capture_excluded(panel, cur.overlay.stealth_mode)
             panel.show()
             panel.raise_()
             panel.activateWindow()
@@ -411,11 +507,13 @@ def main() -> None:
         translation_enabled=settings.translation.enabled,
         on_toggle_listen=toggle_listen,
         on_toggle_translate=toggle_translate,
+        on_open_workspace=open_workspace,
         on_open_settings=open_settings,
         on_open_history=open_history,
         on_open_analysis=toggle_analysis_panel,
         on_export=export_current_transcript,
         on_lock_changed=lambda locked: tray.update_lock_text(locked) if tray else None,
+        on_stealth_changed=_apply_stealth_everywhere,
     )
 
     if QSystemTrayIcon.isSystemTrayAvailable():
@@ -423,6 +521,7 @@ def main() -> None:
             on_toggle_visible=lambda: window.hide() if window.isVisible() else window.show(),
             on_toggle_lock=lambda: window.set_locked(not window.is_locked),
             on_toggle_listen=window.toggle_listening,
+            on_open_workspace=open_workspace,
             on_open_settings=open_settings,
             on_open_history=open_history,
             on_open_analysis=toggle_analysis_panel,
@@ -436,6 +535,10 @@ def main() -> None:
     def _on_quit() -> None:
         if tray is not None:
             tray.hide()
+        ws = workspace_holder["workspace"]
+        if ws is not None:
+            ws.save_layout()
+            ws.hide()
         panel = analysis_panel_holder["panel"]
         if panel is not None:
             panel.cleanup()

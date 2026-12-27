@@ -441,11 +441,19 @@ class SettingsDialog(QDialog):
         form = QFormLayout(page)
         form.setSpacing(10)
 
+        self._theme_combo = QComboBox()
+        self._theme_combo.addItem("暗夜磨砂玻璃 (Dark，推荐)", "dark")
+        self._theme_combo.addItem("极简浅色毛玻璃 (Light)", "light")
+        t_idx = self._theme_combo.findData(self._working.overlay.theme)
+        if t_idx >= 0:
+            self._theme_combo.setCurrentIndex(t_idx)
+        form.addRow("全局界面主题:", self._theme_combo)
+
         self._opacity_spin = QDoubleSpinBox()
         self._opacity_spin.setRange(0.25, 1.0)
         self._opacity_spin.setSingleStep(0.05)
         self._opacity_spin.setValue(self._working.overlay.opacity)
-        form.addRow("背景不透明度:", self._opacity_spin)
+        form.addRow("悬浮窗不透明度:", self._opacity_spin)
 
         self._src_size_spin = QSpinBox()
         self._src_size_spin.setRange(10, 36)
@@ -465,6 +473,14 @@ class SettingsDialog(QDialog):
         self._topmost_chk = QCheckBox("悬浮窗始终置顶")
         self._topmost_chk.setChecked(self._working.overlay.always_on_top)
         form.addRow("", self._topmost_chk)
+
+        self._auto_hide_chk = QCheckBox("监听时鼠标移出悬浮窗自动隐藏顶部按钮（极简观影/开会）")
+        self._auto_hide_chk.setChecked(self._working.overlay.auto_hide_toolbar)
+        form.addRow("", self._auto_hide_chk)
+
+        self._stealth_chk = QCheckBox("🛡️ 共享屏幕隐身（Teams/Zoom/OBS 共享桌面时自动隐藏本软件窗口）")
+        self._stealth_chk.setChecked(self._working.overlay.stealth_mode)
+        form.addRow("", self._stealth_chk)
 
         return page
 
@@ -591,11 +607,14 @@ class SettingsDialog(QDialog):
         s.vad.max_speech_duration = float(self._vad_max_spin.value())
         s.vad.partial_interval = float(self._vad_partial_spin.value())
 
+        s.overlay.theme = str(self._theme_combo.currentData() or "dark")
         s.overlay.opacity = float(self._opacity_spin.value())
         s.overlay.source_font_size = int(self._src_size_spin.value())
         s.overlay.target_font_size = int(self._dst_size_spin.value())
         s.overlay.max_items = int(self._max_items_spin.value())
         s.overlay.always_on_top = self._topmost_chk.isChecked()
+        s.overlay.auto_hide_toolbar = self._auto_hide_chk.isChecked()
+        s.overlay.stealth_mode = self._stealth_chk.isChecked()
 
         s.reverse.enabled = self._rev_enabled_chk.isChecked()
         s.reverse.hotkey = str(self._rev_hotkey_combo.currentData() or "ctrl_r")

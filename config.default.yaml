@@ -61,13 +61,16 @@ translation:
 overlay:
   width: 920
   height: 180
-  opacity: 0.82
+  opacity: 0.85
   font_family: "Microsoft YaHei UI"
   source_font_size: 15
   target_font_size: 20
   max_items: 2
   show_source: true
   always_on_top: true
+  theme: "dark"                  # 全局界面主题: dark (暗夜磨砂) | light (极简浅色)
+  auto_hide_toolbar: true        # 鼠标移出悬浮窗时自动隐藏按钮，只留纯净字幕
+  stealth_mode: false            # 共享屏幕隐身（Windows 防录屏/防共享穿帮）
 
 reverse:
   enabled: true

@@ -33,6 +33,7 @@ class AppSystemTray(QSystemTrayIcon):
         on_toggle_visible: Callable[[], None],
         on_toggle_lock: Callable[[], None],
         on_toggle_listen: Callable[[], None],
+        on_open_workspace: Callable[[], None],
         on_open_settings: Callable[[], None],
         on_open_history: Callable[[], None],
         on_open_analysis: Callable[[], None],
@@ -57,6 +58,10 @@ class AppSystemTray(QSystemTrayIcon):
         menu.addAction(self._listen_action)
 
         menu.addSeparator()
+
+        workspace_action = QAction("打开一体化副驾工作台...", menu)
+        workspace_action.triggered.connect(on_open_workspace)
+        menu.addAction(workspace_action)
 
         settings_action = QAction("设置...", menu)
         settings_action.triggered.connect(on_open_settings)

@@ -28,6 +28,7 @@ from PySide6.QtWidgets import (
 )
 
 from esl_translator.storage import TranscriptRepository, export_session
+from esl_translator.ui.theme import get_theme_palette
 
 
 class HistoryDialog(QDialog):
@@ -116,10 +117,7 @@ class HistoryDialog(QDialog):
         top.addWidget(clear_btn)
 
         self._auto_scroll_btn = QPushButton("自动滚屏: 开")
-        self._auto_scroll_btn.setStyleSheet(
-            "QPushButton { background: #16A34A; color: white; border: none; "
-            "border-radius: 4px; padding: 4px 8px; }"
-        )
+        self._auto_scroll_btn.setProperty("variant", "success")
         self._auto_scroll_btn.clicked.connect(self._toggle_auto_scroll)
         top.addWidget(self._auto_scroll_btn)
 
@@ -134,10 +132,7 @@ class HistoryDialog(QDialog):
         top.addWidget(self._ai_rename_btn)
 
         ai_send_btn = QPushButton("发给 AI 分析")
-        ai_send_btn.setStyleSheet(
-            "QPushButton { background: #2563EB; color: white; border: none; "
-            "border-radius: 4px; padding: 4px 8px; }"
-        )
+        ai_send_btn.setProperty("variant", "primary")
         ai_send_btn.clicked.connect(self._send_selected_to_ai)
         top.addWidget(ai_send_btn)
 
@@ -206,13 +201,14 @@ class HistoryDialog(QDialog):
         bar.setValue(bar.maximum())
 
     @staticmethod
-    def _format_utterance_html(u) -> str:
+    def _format_utterance_html(u, theme_name: str = "dark") -> str:
+        pal = get_theme_palette(theme_name)
         clock = time.strftime("%H:%M:%S", time.localtime(u.timestamp))
         src = html.escape(u.source_text)
         dst = html.escape(u.translated_text) if u.translated_text else ""
-        block = f"<p><span style='color:#64748B;'>[{clock}]</span> <b>{src}</b>"
+        block = f"<p><span style='color:{pal.text_secondary};'>[{clock}]</span> <b>{src}</b>"
         if dst and dst != src:
-            block += f"<br/><span style='color:#2563EB;'>{dst}</span>"
+            block += f"<br/><span style='color:{pal.translation_text};'>{dst}</span>"
         block += "</p>"
         return block
 
@@ -239,16 +235,12 @@ class HistoryDialog(QDialog):
 
     def _toggle_auto_scroll(self) -> None:
         self._auto_scroll = not self._auto_scroll
+        self._auto_scroll_btn.setText("自动滚屏: 开" if self._auto_scroll else "自动滚屏: 关")
+        self._auto_scroll_btn.setProperty("variant", "success" if self._auto_scroll else "")
+        self._auto_scroll_btn.style().unpolish(self._auto_scroll_btn)
+        self._auto_scroll_btn.style().polish(self._auto_scroll_btn)
         if self._auto_scroll:
-            self._auto_scroll_btn.setText("自动滚屏: 开")
-            self._auto_scroll_btn.setStyleSheet(
-                "QPushButton { background: #16A34A; color: white; border: none; "
-                "border-radius: 4px; padding: 4px 8px; }"
-            )
             self._scroll_viewer_to_bottom()
-        else:
-            self._auto_scroll_btn.setText("自动滚屏: 关")
-            self._auto_scroll_btn.setStyleSheet("")
 
     def _rename_selected(self) -> None:
         if self._selected_session_id is None:

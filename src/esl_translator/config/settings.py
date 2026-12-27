@@ -94,13 +94,16 @@ class TranslationSection(BaseModel):
 class OverlaySection(BaseModel):
     width: int = 920
     height: int = 180
-    opacity: float = 0.82
+    opacity: float = 0.85
     font_family: str = "Microsoft YaHei UI"
     source_font_size: int = 15
     target_font_size: int = 20
     max_items: int = 2
     show_source: bool = True
     always_on_top: bool = True
+    theme: str = "dark"            # dark | light
+    auto_hide_toolbar: bool = True
+    stealth_mode: bool = False
 
 
 class ReverseSection(BaseModel):
