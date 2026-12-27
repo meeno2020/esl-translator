@@ -106,6 +106,11 @@ def test_agenda_panel_progress_and_ai_trigger() -> None:
     assert panel._doc.items[0].status == "done"
     assert panel._doc.items[1].status == "active"
 
+    # Regression: switching rows back and forth must not trigger RecursionError
+    panel._list.setCurrentRow(0)
+    panel._list.setCurrentRow(1)
+    assert "核心数据" in panel._preview.toPlainText()
+
     panel._ask_teleprompter()
     assert len(triggered) == 1
     assert "P2 演示" in triggered[0][1]

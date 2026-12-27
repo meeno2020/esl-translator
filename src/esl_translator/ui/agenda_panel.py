@@ -174,8 +174,8 @@ class AgendaPanelWindow(QWidget):
             if text:
                 self.load_document(parse_agenda_text(text, source_name="粘贴的大纲/脚本"))
 
-    def _render_list(self) -> None:
-        cur_row = self._list.currentRow()
+    def _render_list(self, target_row: int | None = None) -> None:
+        cur_row = target_row if target_row is not None else self._list.currentRow()
         self._list.blockSignals(True)
         self._list.clear()
         if self._doc is not None:
@@ -185,10 +185,12 @@ class AgendaPanelWindow(QWidget):
                 lw_item = QListWidgetItem(f"{icon} {item.title}")
                 lw_item.setData(Qt.ItemDataRole.UserRole, item.index)
                 self._list.addItem(lw_item)
-        self._list.blockSignals(False)
+        row = -1
         if self._doc and self._doc.items:
             row = max(0, min(cur_row, len(self._doc.items) - 1))
             self._list.setCurrentRow(row)
+        self._list.blockSignals(False)
+        if row >= 0:
             self._update_preview(row)
 
     def _on_row_changed(self, row: int) -> None:
@@ -200,8 +202,7 @@ class AgendaPanelWindow(QWidget):
                     item.status = "active"
             elif item.status == "active":
                 item.status = "pending"
-        self._render_list()
-        self._update_preview(row)
+        self._render_list(target_row=row)
 
     def _update_preview(self, row: int) -> None:
         if self._doc is None or not (0 <= row < len(self._doc.items)):
