@@ -211,8 +211,53 @@ def build_stylesheet(theme_name: str) -> str:
     QToolBar {{
         background-color: {p.bg_surface};
         border-bottom: 1px solid {p.border};
-        spacing: 6px;
-        padding: 6px 10px;
+        spacing: 8px;
+        padding: 8px 12px;
+    }}
+    QToolBar::separator {{
+        background-color: {p.border};
+        width: 1px;
+        margin: 4px 6px;
+    }}
+
+    QPushButton[variant="dock_toggle"] {{
+        background-color: {p.bg_elevated};
+        color: {p.text_secondary};
+        border: 1px solid {p.border};
+        border-radius: 14px;
+        padding: 5px 14px;
+        font-size: 12px;
+        font-weight: normal;
+    }}
+    QPushButton[variant="dock_toggle"]:hover {{
+        border-color: {p.accent};
+        color: {p.text_primary};
+    }}
+    QPushButton[variant="dock_toggle"]:checked {{
+        background-color: {p.accent_soft_bg};
+        color: {p.accent_soft_text};
+        border: 1px solid {p.accent};
+        font-weight: bold;
+    }}
+
+    QPushButton[variant="toolbar_btn"] {{
+        background-color: transparent;
+        color: {p.text_secondary};
+        border: 1px solid transparent;
+        border-radius: 14px;
+        padding: 5px 12px;
+        font-size: 12px;
+    }}
+    QPushButton[variant="toolbar_btn"]:hover {{
+        background-color: {p.bg_elevated};
+        border-color: {p.border};
+        color: {p.text_primary};
+    }}
+    QPushButton[variant="toolbar_btn"]:checked {{
+        background-color: rgba(16, 185, 129, 0.18);
+        color: {p.success};
+        border: 1px solid {p.success};
+        font-weight: bold;
     }}
 
     QMenu {{

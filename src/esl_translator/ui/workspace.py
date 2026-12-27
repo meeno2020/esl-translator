@@ -11,8 +11,7 @@ from __future__ import annotations
 from typing import Callable
 
 from PySide6.QtCore import QSettings, Qt
-from PySide6.QtGui import QAction
-from PySide6.QtWidgets import QDockWidget, QMainWindow, QToolBar, QWidget
+from PySide6.QtWidgets import QDockWidget, QLabel, QMainWindow, QPushButton, QSizePolicy, QToolBar, QWidget
 
 from esl_translator.ui.stealth import set_window_capture_excluded
 
@@ -87,52 +86,82 @@ class CopilotWorkspaceWindow(QMainWindow):
         self._build_toolbar()
         self._restore_layout()
 
+    def _add_dock_pill(self, tb: QToolBar, dock: QDockWidget, label: str) -> QPushButton:
+        btn = QPushButton(f"● {label}")
+        btn.setCheckable(True)
+        btn.setChecked(not dock.isHidden())
+        btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        btn.setProperty("variant", "dock_toggle")
+
+        def _sync_text(checked: bool) -> None:
+            btn.setText(f"● {label}" if checked else f"○ {label}")
+
+        btn.toggled.connect(lambda checked: (dock.setVisible(checked), _sync_text(checked)))
+        dock.visibilityChanged.connect(
+            lambda visible: (
+                btn.blockSignals(True),
+                btn.setChecked(visible),
+                _sync_text(visible),
+                btn.blockSignals(False),
+            )
+        )
+        _sync_text(btn.isChecked())
+        tb.addWidget(btn)
+        return btn
+
     def _build_toolbar(self) -> None:
         tb = QToolBar("工作台控制栏", self)
         tb.setObjectName("workspace_toolbar")
         tb.setMovable(False)
         self.addToolBar(Qt.ToolBarArea.TopToolBarArea, tb)
 
-        # Toggle individual dock visibility (users choose which panels appear!)
+        section_lbl = QLabel("面板显示：")
+        section_lbl.setStyleSheet("font-size: 12px; padding-right: 4px;")
+        tb.addWidget(section_lbl)
+
         if self.agenda_dock is not None:
-            agenda_act = self.agenda_dock.toggleViewAction()
-            agenda_act.setText("☑ PPT/脚本大纲")
-            tb.addAction(agenda_act)
+            self._add_dock_pill(tb, self.agenda_dock, "PPT / 脚本大纲")
+        self._add_dock_pill(tb, self.history_dock, "历史与逐字稿")
+        self._add_dock_pill(tb, self.analysis_dock, "AI 分析与提词")
 
-        hist_act = self.history_dock.toggleViewAction()
-        hist_act.setText("☑ 历史与逐字稿")
-        tb.addAction(hist_act)
+        spacer = QWidget()
+        spacer.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+        spacer.setStyleSheet("background: transparent;")
+        tb.addWidget(spacer)
 
-        ai_act = self.analysis_dock.toggleViewAction()
-        ai_act.setText("☑ AI 分析与提词")
-        tb.addAction(ai_act)
-
-        tb.addSeparator()
-
-        self._stealth_act = QAction("🛡️ 共享隐身: 关", self)
-        self._stealth_act.setCheckable(True)
-        self._stealth_act.setChecked(self._stealth)
-        self._stealth_act.setToolTip("开启后，共享整个屏幕或录屏时本工作台及所有拆分面板均自动隐身")
-        self._stealth_act.triggered.connect(self._on_stealth_clicked)
-        tb.addAction(self._stealth_act)
+        self._stealth_btn = QPushButton()
+        self._stealth_btn.setCheckable(True)
+        self._stealth_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._stealth_btn.setProperty("variant", "toolbar_btn")
+        self._stealth_btn.setToolTip("开启后，共享整个屏幕或录屏时本工作台及所有拆分面板均自动隐身")
+        self._stealth_btn.toggled.connect(self._on_stealth_clicked)
+        tb.addWidget(self._stealth_btn)
         self._sync_stealth_label()
 
-        theme_act = QAction("🌓 切换深/浅主题", self)
-        theme_act.triggered.connect(lambda: self._on_toggle_theme() if self._on_toggle_theme else None)
-        tb.addAction(theme_act)
+        theme_btn = QPushButton("🌓 深/浅主题")
+        theme_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        theme_btn.setProperty("variant", "toolbar_btn")
+        theme_btn.clicked.connect(lambda: self._on_toggle_theme() if self._on_toggle_theme else None)
+        tb.addWidget(theme_btn)
 
-        settings_act = QAction("⚙️ 设置", self)
-        settings_act.triggered.connect(lambda: self._on_open_settings() if self._on_open_settings else None)
-        tb.addAction(settings_act)
+        settings_btn = QPushButton("⚙️ 设置")
+        settings_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        settings_btn.setProperty("variant", "toolbar_btn")
+        settings_btn.clicked.connect(lambda: self._on_open_settings() if self._on_open_settings else None)
+        tb.addWidget(settings_btn)
 
     def _on_stealth_clicked(self, checked: bool) -> None:
+        if checked == self._stealth:
+            return
         self.set_stealth_mode(checked)
         if self._on_toggle_stealth is not None:
             self._on_toggle_stealth(checked)
 
     def _sync_stealth_label(self) -> None:
-        self._stealth_act.setChecked(self._stealth)
-        self._stealth_act.setText("🛡️ 共享隐身: 开" if self._stealth else "🛡️ 共享隐身: 关")
+        self._stealth_btn.blockSignals(True)
+        self._stealth_btn.setChecked(self._stealth)
+        self._stealth_btn.setText("🛡️ 共享隐身: 开" if self._stealth else "🛡️ 共享隐身: 关")
+        self._stealth_btn.blockSignals(False)
 
     def set_stealth_mode(self, enabled: bool) -> None:
         self._stealth = enabled
